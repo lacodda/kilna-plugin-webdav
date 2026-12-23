@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::dav::{Failure, Sent, Server};
-use crate::protocol::{Entry, progress};
+use crate::protocol::{Entry, Fault, progress};
 use crate::words::Words;
 
 /// How often a transfer says how far along it is.
@@ -25,7 +25,7 @@ pub fn answer(
     words: Words,
     command: &str,
     subject: &Value,
-) -> Result<Vec<Entry>, String> {
+) -> Result<Vec<Entry>, Fault> {
     let host = server.place().host().to_owned();
     let mut doing = Doing {
         server,
@@ -33,8 +33,11 @@ pub fn answer(
         command,
     };
     doing.answer(subject).map_err(|trouble| match trouble {
-        Trouble::Said(said) => said,
-        Trouble::Failed(failure) => words.failure(command, &host, &failure),
+        Trouble::Said(said) => said.into(),
+        Trouble::Failed(failure) => Fault {
+            said: words.failure(command, &host, &failure),
+            stop: failure.stop(),
+        },
     })
 }
 

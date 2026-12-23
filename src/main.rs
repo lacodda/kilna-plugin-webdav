@@ -68,7 +68,7 @@ fn run() -> Outcome {
         return Outcome::failed(words.unknown(&invocation.command));
     }
     dav::Place::read(&invocation.settings)
-        .map_err(|unset| words.unset(&unset))
+        .map_err(|unset| protocol::Fault::of_settings(words.unset(&unset)))
         .and_then(|place| {
             let mut server = dav::Server::new(place, Box::new(http::Web::new()));
             storage::answer(&mut server, words, &invocation.command, &invocation.subject)

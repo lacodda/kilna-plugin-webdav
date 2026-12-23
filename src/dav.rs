@@ -10,6 +10,7 @@ use base64::Engine;
 use serde_json::{Map, Value};
 
 use crate::http::{Body, Following, Request, Response, Silence, Sink, Transport};
+use crate::protocol::Stop;
 
 /// How many times a call is made before its failure is the answer.
 const TRIES: u32 = 5;
@@ -166,6 +167,21 @@ pub enum Failure {
 }
 
 impl Failure {
+    /// Whether this would meet every file alike.
+    pub fn stop(&self) -> Option<Stop> {
+        match self {
+            Self::Unreachable(_) => Some(Stop::Unreachable),
+            Self::Elsewhere(_) | Self::Unreadable => Some(Stop::SignedOut),
+            Self::Refused { status, .. } => match status {
+                401 | 405 | 501 => Some(Stop::SignedOut),
+                507 => Some(Stop::Quota),
+                429 | 502..=504 => Some(Stop::Unreachable),
+                _ => None,
+            },
+            Self::Disk(_) | Self::NoParts => None,
+        }
+    }
+
     fn of(response: &Response) -> Self {
         if (300..400).contains(&response.status)
             && let Some(to) = response.header("location")

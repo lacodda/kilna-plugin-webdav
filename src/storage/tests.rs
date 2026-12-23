@@ -2,9 +2,10 @@ use serde_json::json;
 
 use super::*;
 use crate::fake::Fake;
+use crate::protocol::Stop;
 
 fn ask(fake: &Fake, command: &str, subject: &Value) -> Result<Vec<Entry>, String> {
-    answer(&mut fake.server(), Words::English, command, subject)
+    answer(&mut fake.server(), Words::English, command, subject).map_err(|fault| fault.said)
 }
 
 fn put(fake: &Fake, body: &[u8], remote: &str) -> Result<Vec<Entry>, String> {
@@ -89,6 +90,15 @@ fn a_busy_server_and_a_dropped_line_are_asked_again() {
         put(&fake, b"tide", "/b.wav").unwrap_err(),
         "nas.example does not answer: the line dropped"
     );
+    // No other file would go either: kilna is told to rest its queue.
+    let mut server = fake.server();
+    let stopped = answer(
+        &mut server,
+        Words::English,
+        "stat",
+        &json!({ "remote": "/a" }),
+    );
+    assert_eq!(stopped.unwrap_err().stop, Some(Stop::Unreachable));
 }
 
 #[test]

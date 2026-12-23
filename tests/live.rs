@@ -129,11 +129,13 @@ fn a_file_goes_up_moves_and_comes_back_as_it_was() {
 fn a_wrong_password_and_a_wrong_address_are_said_in_words() {
     let subject = json!({ "remote": "/" });
     let said = |more: Value| {
-        run_with("list", &subject, &more)["error"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+        let answer = run_with("list", &subject, &more);
+        format!("{} {}", answer["stop"], answer["error"])
     };
-    assert!(said(json!({ "password": "another" })).contains("does not take the user name"));
-    assert!(said(json!({ "address": "http://127.0.0.1:9" })).contains("does not answer"));
+    let refused = said(json!({ "password": "another" }));
+    assert!(refused.contains("does not take the user name"), "{refused}");
+    assert!(refused.contains("signed_out"), "{refused}");
+    let silent = said(json!({ "address": "http://127.0.0.1:9" }));
+    assert!(silent.contains("does not answer"), "{silent}");
+    assert!(silent.contains("unreachable"), "{silent}");
 }
