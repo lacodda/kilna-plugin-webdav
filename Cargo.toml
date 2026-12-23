@@ -1,0 +1,28 @@
+[package]
+name = "kilna-plugin-webdav"
+version = "0.1.0"
+description = "Keeps a kilna space's files on any WebDAV server: Nextcloud, ownCloud, Yandex Disk, a NAS, or a server of your own."
+license = "MIT"
+repository = "https://github.com/lacodda/kilna-plugin-webdav"
+edition = "2024"
+rust-version = "1.89"
+
+[dependencies]
+base64 = "0.23"
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = "3.5"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+
+[profile.release]
+strip = true
+lto = "thin"

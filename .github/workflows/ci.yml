@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Test
+        run: cargo test
+      - name: Build
+        run: cargo build --release
+
+  # The plugin as kilna runs it, against a real WebDAV server: what a
+  # stand-in written by the same hand cannot catch.
+  live:
+    name: live
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Start two servers
+        run: |
+          python3 -m venv dav && dav/bin/pip install -q wsgidav cheroot
+          mkdir -p one two && chmod 777 two
+          cat > wsgidav.yaml <<'YAML'
+          host: 127.0.0.1
+          port: 28080
+          provider_mapping: { "/dav": "./one" }
+          simple_dc: { user_mapping: { "*": { "ann": { password: "made-up" } } } }
+          http_authenticator: { accept_basic: true, accept_digest: false }
+          YAML
+          nohup dav/bin/wsgidav --config wsgidav.yaml > wsgidav.log 2>&1 &
+          docker run -d --name apache -p 127.0.0.1:28081:80 -v "$PWD/two:/dav" httpd:2.4 sh -c '
+            htpasswd -bc /tmp/users ann made-up && chmod 644 /tmp/users
+            cat >> conf/httpd.conf <<CONF
+          LoadModule dav_module modules/mod_dav.so
+          LoadModule dav_fs_module modules/mod_dav_fs.so
+          DavLockDB /tmp/davlock
+          Alias "/my dav" "/dav"
+          <Directory "/dav">
+            Dav On
+            AuthType Basic
+            AuthName dav
+            AuthUserFile /tmp/users
+            Require valid-user
+          </Directory>
+          CONF
+            httpd-foreground'
+          for port in 28080 28081; do
+            curl --retry 30 --retry-delay 1 --retry-all-errors -sS -o /dev/null http://127.0.0.1:$port/
+          done
+      - name: Run the plugin against WsgiDAV
+        run: cargo test --test live -- --ignored
+        env:
+          KILNA_WEBDAV_ADDRESS: http://127.0.0.1:28080/dav
+          KILNA_WEBDAV_USER: ann
+          KILNA_WEBDAV_PASSWORD: made-up
+      - name: Run the plugin against Apache
+        run: cargo test --test live -- --ignored || { docker logs apache | tail -30; exit 1; }
+        env:
+          KILNA_WEBDAV_ADDRESS: http://127.0.0.1:28081/my dav
+          KILNA_WEBDAV_USER: ann
+          KILNA_WEBDAV_PASSWORD: made-up
+
+  # rust-version is a promise to anyone building it. Read it from the
+  # manifest and hold it to it.
+  msrv:
+    name: msrv
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read rust-version from the manifest
+        id: msrv
+        run: echo "version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].rust_version')" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build on the declared MSRV
+        run: cargo check --all-targets
